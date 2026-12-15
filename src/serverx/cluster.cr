@@ -1,64 +1,71 @@
 require "signal"
 
 module ServerX
-  # Master process: forks N workers, each binding with SO_REUSEPORT (the
-  # kernel load-balances), supervises and restarts dead children. On
-  # SIGTERM/SIGINT it forwards the signal, waits for the workers to drain
-  # their in-flight requests (up to `shutdown_timeout`), then kills
+  # Master process: launches N worker processes, each binding with
+  # SO_REUSEPORT (the kernel load-balances), supervises and restarts dead
+  # children. On SIGTERM/SIGINT it forwards the signal, waits for the workers
+  # to drain their in-flight requests (up to `shutdown_timeout`), then kills
   # stragglers and exits 0 — the nginx master model.
+  #
+  # A worker is this very program re-executed with its original command line
+  # and `SERVERX_WORKER=1` in the environment, so it rebuilds the same
+  # `Config` and `ServerX.run` routes it to `run_worker` instead of starting
+  # another master. Nothing is shared between master and workers anyway (the
+  # socket is bound by each worker), so `Process.new` replaces `Process.fork`,
+  # which was deprecated in 0.35.0 and removed in Crystal 1.22. The cluster
+  # works in multithreaded and `-Dwithout_mt` builds alike.
   #
   # Liveness is tracked with one blocking `Process#wait` monitor fiber per
   # child. (The Crystal runtime reaps all children itself via SIGCHLD +
   # `waitpid(-1, WNOHANG)`, so polling `waitpid`/`#exists?` from the master
   # cannot see a dead child — zombies never surface.)
-  #
-  # Multithreaded builds (Crystal's default since 1.21) cannot fork at all —
-  # `Process.fork` does not compile there. Shard flags do not propagate to
-  # the app build, so the cluster cannot "require" -Dwithout_mt; instead it
-  # degrades to a single in-process worker with a warning, and the app keeps
-  # compiling and serving (build with -Dwithout_mt for the fork cluster).
   module Cluster
-    def self.run(host : String, port : Int32, workers : Int32,
-                 worker_block : Proc(Nil),
-                 shutdown_timeout : Time::Span = 15.seconds) : Nil
-      {% if flag?(:without_mt) %}
-        supervisor = Supervisor.new(worker_block)
-        supervisor.start(workers)
+    # Environment variable marking a worker process (set by the master).
+    WORKER_ENV = "SERVERX_WORKER"
 
-        shutdown = ->do
-          supervisor.shutdown
-          exit 0
-        end
-        Signal::INT.trap { shutdown.call }
-        Signal::TERM.trap { shutdown.call }
+    # The command line this program was started with, captured at require
+    # time: `OptionParser.parse` deletes the flags it handled from `ARGV`, so
+    # by the time `Cluster.run` executes only positional arguments are left.
+    # Workers are re-executed with exactly these arguments.
+    ORIGINAL_ARGV = ARGV.dup
 
-        # The supervisor monitors do the work; park the master.
-        loop do
-          sleep 1.hour
-        end
-      {% else %}
-        STDERR.puts "\e[1;33mServerX::Cluster — cluster mode is off:\e[0m \e[33mmultithreaded " \
-                    "build cannot fork, running a single worker in-process. " \
-                    "Compile with \e[1m-Dwithout_mt\e[0m\e[33m for the fork/SO_REUSEPORT cluster\e[0m"
-        worker_block.call
-      {% end %}
+    # Whether the current process was started by a cluster master.
+    def self.worker? : Bool
+      ENV.has_key?(WORKER_ENV)
     end
 
-    # Forks the workers, watches each with a blocking `Process#wait` monitor
+    def self.run(workers : Int32,
+                 shutdown_timeout : Time::Span = 15.seconds) : Nil
+      supervisor = Supervisor.new(shutdown_timeout)
+      supervisor.start(workers)
+
+      shutdown = ->do
+        supervisor.shutdown
+        exit 0
+      end
+      Signal::INT.trap { shutdown.call }
+      Signal::TERM.trap { shutdown.call }
+
+      # The supervisor monitors do the work; park the master.
+      loop do
+        sleep 1.hour
+      end
+    end
+
+    # Spawns the workers, watches each with a blocking `Process#wait` monitor
     # fiber and restarts the dead ones until shutdown. (The Crystal runtime
     # reaps all children itself via SIGCHLD + `waitpid(-1, WNOHANG)`, so
     # polling `waitpid`/`#exists?` from the master cannot see a dead child —
     # zombies never surface.)
     private class Supervisor
-      def initialize(@worker_block : Proc(Nil),
-                     @shutdown_timeout : Time::Span = 15.seconds)
+      def initialize(@shutdown_timeout : Time::Span = 15.seconds)
         @mutex = Mutex.new
         @children = Array(Process).new
         @shutting_down = false
       end
 
       def start(count : Int32) : Nil
-        count.times { spawn_monitor(fork_worker) }
+        count.times { spawn_monitor(spawn_worker) }
       end
 
       def shutdown : Nil
@@ -76,8 +83,11 @@ module ServerX
         end
       end
 
-      private def fork_worker : Process
-        Process.fork { @worker_block.call }.not_nil!
+      # Re-executes this program as a worker: the original command line, same
+      # config, `SERVERX_WORKER=1` so `ServerX.run` skips the master role.
+      private def spawn_worker : Process
+        program = Process.executable_path || PROGRAM_NAME
+        Process.new([program] + ORIGINAL_ARGV, env: {WORKER_ENV => "1"}, output: :inherit, error: :inherit)
       end
 
       private def spawn_monitor(child : Process) : Nil
@@ -90,7 +100,7 @@ module ServerX
           end
           replacement = @mutex.synchronize do
             next nil if @shutting_down
-            fork_worker
+            spawn_worker
           end
           if replacement
             STDERR.puts "worker pid=#{child.pid} died, restarted"

@@ -19,7 +19,7 @@ zero-alloc подходы, переиспользование объектов �
 Итоги исследования — в [RESULTS.md](RESULTS.md): +15–50% RPS на
 транспорте, GC-churn ниже в 70–370 раз, паритет с nginx на динамических
 ответах — и главный вывод: решает не экономия байтов в парсере, а
-процессная модель (тот же Kemal на 8 fork-воркерах даёт ×4.8 RPS и
+процессная модель (тот же Kemal на 8 process-воркерах даёт ×4.8 RPS и
 в 3–7 раз лучший p99, чем один процесс).
 
 У zero-alloc есть и прикладной смысл — **защита от DDoS на уровне
@@ -36,7 +36,7 @@ chunked-тела, стриминг uploads, graceful shutdown, TLS, спеки.
 ## Быстрый старт
 
 ```sh
-crystal build --release -Dwithout_mt -o bin/serverx src/serverx_cli.cr
+crystal build --release -o bin/serverx src/serverx_cli.cr
 
 ./bin/serverx --impl app --workers 8 --port 4500   # сервер с demo-приложением
 curl localhost:4500/                                # -> Hello, World!
@@ -85,9 +85,10 @@ server = ServerX::AppServer.new(handler, "0.0.0.0", 4500,
 server.listen                 # блокирует; SIGTERM/SIGINT -> graceful drain
 ```
 
-Мастер-процессы (fork + `SO_REUSEPORT`, supervise + restart + graceful
-shutdown) — `ServerX::Cluster.run` (требует сборки `-Dwithout_mt`).
-`--workers N` в CLI делает ровно это.
+Мастер-процессы (re-exec воркеры + `SO_REUSEPORT`, supervise + restart + graceful
+shutdown) — `ServerX::Cluster.run`. Работает и в MT-сборке, и с `-Dwithout_mt`
+(`Process.fork` удалён в Crystal 1.22, воркер перезапускает этот же бинарник
+с исходными аргументами). `--workers N` в CLI делает ровно это.
 
 ### TLS
 
@@ -130,7 +131,7 @@ shutdown) — `ServerX::Cluster.run` (требует сборки `-Dwithout_mt`
   аллокаций; заголовки заполняются в `request.headers` напрямую, без
   временного хеша и stdlib-dup; `BodyReader` пулится на соединении.
   ~640 Б мусора на запрос — пол stdlib API (см. RESULTS.md).
-- **Мастер (`src/serverx/cluster.cr`)** — fork/SO_REUSEPORT, supervise
+- **Мастер (`src/serverx/cluster.cr`)** — re-exec/SO_REUSEPORT, supervise
   (блокирующий `Process#wait` на воркера; рантайм Crystal сам жнёт детей по
   SIGCHLD, поллинг `waitpid` не работает), рестарт погибших, TERM → drain →
   KILL по таймауту.
@@ -149,8 +150,11 @@ crystal spec            # 24 интеграционных спека (транс
 
 - HTTP/1.1 only: нет HTTP/2 — для него в любом случае нужен фронт.
 - Заголовки должны влезать в буфер 64 KiB (иначе 431 + close).
-- `--workers > 1` требует сборки `-Dwithout_mt` (fork несовместим с
-  MT-режимом Crystal 1.21); MT-режим — сборка без флага + `CRYSTAL_WORKERS`.
+- `--workers > 1` запускает воркеры через re-exec (`Process.fork` удалён в
+  Crystal 1.22); воркер — тот же бинарник с исходной командной строкой
+  (захваченной до `OptionParser.parse`) и `SERVERX_WORKER=1`, так что `main`
+  приложения выполняется и в мастере, и в каждом воркере. MT-режим внутри
+  воркера — сборка без `-Dwithout_mt` + `CRYSTAL_WORKERS`.
 - `Expect` + chunked: 100-continue отправляется до тела любой длины.
 - При переполнении `max_body` для chunked-тел ответ может уйти уже начатым —
   соединение закрывается.

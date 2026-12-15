@@ -27,7 +27,7 @@ src/serverx/pooled.cr    транспорт: буфер 64 KiB на соедин
 src/serverx/app_server.cr compat-слой: HTTP::Handler, переиспользуемый
                          Response#reset, BodyReader (буфер + стриминг +
                          chunked-декодер), HEAD-фильтр, upgrade
-src/serverx/cluster.cr   master: fork + supervise (Process#wait-мониторы),
+src/serverx/cluster.cr   master: re-exec воркеры + supervise (Process#wait-мониторы),
                          рестарт воркеров, TERM → drain → KILL
 src/serverx/stdlib.cr    базлайн: голый HTTP::Server с тем же payload
 src/serverx/stats.cr     счётчики (Atomic) для строки "# stats"
@@ -40,7 +40,7 @@ bin/serverx              ST-бинарник (сборка: crystal build -Dwith
 ## Запуск
 
 ```sh
-crystal build --release -Dwithout_mt -o bin/serverx src/serverx_cli.cr
+crystal build --release -o bin/serverx src/serverx_cli.cr
 ./bin/serverx --impl app --workers 8 --port 4500   # продакшен-режим (demo-приложение)
 crystal spec                                        # тесты
 ./bench.sh                                          # полный бенчмарк

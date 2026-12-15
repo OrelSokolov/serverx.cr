@@ -3,8 +3,9 @@
 # Same machine, same wrk client, warmup + median of N runs.
 #
 # Builds:
-#   bin/serverx    single-threaded per process (fork-capable, -Dwithout_mt)
-#   bin/serverx-mt multithreaded scheduler (CRYSTAL_WORKERS threads, no fork)
+#   bin/serverx    single-threaded per process (-Dwithout_mt)
+#   bin/serverx-mt multithreaded scheduler (CRYSTAL_WORKERS threads)
+#   both: --workers N starts N re-exec'd worker processes
 #
 # Usage: ./bench.sh
 #        THREADS=11 CONNS=256 DURATION=10 RUNS=3 ./bench.sh
@@ -101,7 +102,7 @@ bench_nginx() {
 echo "# serverx bench threads=$THREADS conns=$CONNS duration=${DURATION}s runs=$RUNS"
 echo "# cpu: $(nproc) cores; wrk shares the same cores"
 
-# single-threaded processes (fork model, like nginx workers)
+# single-threaded processes (re-exec workers, like nginx workers)
 bench stdlib_st_w1     serverx    stdlib 1 -  $CONNS
 bench pooled_st_w1     serverx    pooled 1 -  $CONNS
 bench app_st_w1        serverx    app    1 -  $CONNS

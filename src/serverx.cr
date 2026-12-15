@@ -4,13 +4,13 @@
 # live in `src/serverx_cli.cr` (the binary entry). This file is the library:
 # `require "serverx"` gives you `ServerX::AppServer` (pooled transport driven
 # by a stock `HTTP::Handler`), `ServerX::PooledServer` (the zero-alloc fast
-# transport), `ServerX::Cluster` (fork/SO_REUSEPORT master) and friends.
+# transport), `ServerX::Cluster` (SO_REUSEPORT master/worker processes) and friends.
 require "http/server"
 require "openssl"
 require "./serverx/*"
 
 module ServerX
-  VERSION = "0.2.3"
+  VERSION = "0.2.4"
 
   # Runtime configuration shared by all server implementations.
   class Config
@@ -60,14 +60,12 @@ module ServerX
   end
 
   def self.run(cfg : Config) : Nil
-    if cfg.workers > 1
-      {% if flag?(:without_mt) %}
-        Cluster.run(cfg.host, cfg.port, cfg.workers, ->{ run_worker(cfg) })
-      {% else %}
-        abort "--workers > 1 requires the -Dwithout_mt build (fork is unsupported in multithreaded mode). For MT use --workers 1 and CRYSTAL_WORKERS."
-      {% end %}
-    else
+    # A worker re-executes this program with the same arguments; the env
+    # marker keeps it from starting a master of its own.
+    if Cluster.worker? || cfg.workers <= 1
       run_worker(cfg)
+    else
+      Cluster.run(cfg.workers)
     end
   end
 
