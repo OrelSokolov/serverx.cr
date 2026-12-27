@@ -64,7 +64,7 @@ module ServerX
             io.flush
           rescue IO::Error
           end
-          io.close rescue nil
+          spawn lingering_close(io)
           next
         end
 
@@ -79,6 +79,27 @@ module ServerX
     def stop : Nil
       @stopping = true
       @listener.try { |l| l.close rescue nil }
+    end
+
+    # Lingering close for rejected (over max_conns) connections: the client's
+    # request bytes may sit unread on the socket, and a plain close then sends
+    # a RST — Winsock drops the already-buffered 503 on reset, so the client
+    # sees "connection reset" instead of the status. Consume what arrived
+    # (small bound) off the accept path, then close with a clean FIN.
+    private def lingering_close(io : IO) : Nil
+      deadline = Time.monotonic + 100.milliseconds
+      buf = Bytes.new(4096)
+      io.read_timeout = 100.milliseconds if io.responds_to?(:read_timeout=)
+      begin
+        loop do
+          break if Time.monotonic >= deadline
+          n = io.read(buf)
+          break if n == 0
+        end
+      rescue IO::Error | OpenSSL::SSL::Error
+      ensure
+        io.close rescue nil
+      end
     end
 
     def drain_connections : Nil
