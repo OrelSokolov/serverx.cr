@@ -66,6 +66,12 @@ jobs:
             tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
+      - name: Upload spec output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-output-${{ runner.os }}
+          path: spec-output.log
 
   spec-macos:
     name: Spec on macOS
@@ -82,6 +88,12 @@ jobs:
             tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
+      - name: Upload spec output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-output-${{ runner.os }}
+          path: spec-output.log
 
   spec-windows:
     name: Spec on Windows
@@ -98,3 +110,9 @@ jobs:
             tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
+      - name: Upload spec output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-output-${{ runner.os }}
+          path: spec-output.log
