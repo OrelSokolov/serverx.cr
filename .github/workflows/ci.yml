@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  checks: write
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -44,11 +45,15 @@ jobs:
           done
 
   # Full spec suite (transport, app, TLS, limits) — no external services,
-  # pure stdlib, so the same `crystal spec` on every OS.
+  # pure stdlib, so the same `crystal spec` on every OS. On failure the
+  # output tail is attached to the job check-run as an annotation, so the
+  # failure text is readable without an authenticated log session.
   spec-linux:
     name: Spec on Linux (crystal ${{ matrix.crystal }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      JOB_NAME: "Spec on Linux (crystal ${{ matrix.crystal }})"
     strategy:
       fail-fast: false
       matrix:
@@ -66,17 +71,28 @@ jobs:
             tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
-      - name: Upload spec output
+      - name: Publish spec output as check annotation
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: spec-output-${{ runner.os }}
-          path: spec-output.log
+        shell: bash
+        run: |
+          set -e
+          crid=$(curl -sf -H "Authorization: Bearer ${{ github.token }}" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100" \
+            | jq -r --arg job "$JOB_NAME" '.check_runs[] | select(.name == $job) | .id' | head -1)
+          payload=$(tail -c 3500 spec-output.log | jq -Rs \
+            --arg job "$JOB_NAME" \
+            '{output: {title: $job, summary: "tail of crystal spec output", annotations: [{path: "spec-output.log", start_line: 1, end_line: 1, annotation_level: "failure", message: .}]}}')
+          curl -sf -X PATCH -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            -d "$payload" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/check-runs/$crid" > /dev/null
 
   spec-macos:
     name: Spec on macOS
     runs-on: macos-latest
     timeout-minutes: 20
+    env:
+      JOB_NAME: "Spec on macOS"
     steps:
       - uses: actions/checkout@v7
       - uses: crystal-lang/install-crystal@v1
@@ -88,17 +104,28 @@ jobs:
             tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
-      - name: Upload spec output
+      - name: Publish spec output as check annotation
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: spec-output-${{ runner.os }}
-          path: spec-output.log
+        shell: bash
+        run: |
+          set -e
+          crid=$(curl -sf -H "Authorization: Bearer ${{ github.token }}" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100" \
+            | jq -r --arg job "$JOB_NAME" '.check_runs[] | select(.name == $job) | .id' | head -1)
+          payload=$(tail -c 3500 spec-output.log | jq -Rs \
+            --arg job "$JOB_NAME" \
+            '{output: {title: $job, summary: "tail of crystal spec output", annotations: [{path: "spec-output.log", start_line: 1, end_line: 1, annotation_level: "failure", message: .}]}}')
+          curl -sf -X PATCH -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            -d "$payload" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/check-runs/$crid" > /dev/null
 
   spec-windows:
     name: Spec on Windows
     runs-on: windows-latest
     timeout-minutes: 20
+    env:
+      JOB_NAME: "Spec on Windows"
     steps:
       - uses: actions/checkout@v7
       - uses: crystal-lang/install-crystal@v1
@@ -110,9 +137,18 @@ jobs:
             tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
-      - name: Upload spec output
+      - name: Publish spec output as check annotation
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: spec-output-${{ runner.os }}
-          path: spec-output.log
+        shell: bash
+        run: |
+          set -e
+          crid=$(curl -sf -H "Authorization: Bearer ${{ github.token }}" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/commits/${{ github.sha }}/check-runs?per_page=100" \
+            | jq -r --arg job "$JOB_NAME" '.check_runs[] | select(.name == $job) | .id' | head -1)
+          payload=$(tail -c 3500 spec-output.log | jq -Rs \
+            --arg job "$JOB_NAME" \
+            '{output: {title: $job, summary: "tail of crystal spec output", annotations: [{path: "spec-output.log", start_line: 1, end_line: 1, annotation_level: "failure", message: .}]}}')
+          curl -sf -X PATCH -H "Authorization: Bearer ${{ github.token }}" \
+            -H "Accept: application/vnd.github+json" \
+            -d "$payload" \
+            "${{ github.api_url }}/repos/${{ github.repository }}/check-runs/$crid" > /dev/null
