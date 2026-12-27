@@ -39,13 +39,18 @@ ensure
 end
 
 # Raw-socket client that buffers leftover bytes (pipelining-safe reads).
+#
+# The read timeout must exceed the servers' idle read_timeout (2 s set by
+# boot_server): specs that wait for EOF ("read until the server closes")
+# rely on the server-side idle close winning the race against this client
+# timeout, otherwise the wait is a coin flip on slow runners (macOS).
 class RawConn
   getter sock : TCPSocket
   property buf : Bytes
 
   def initialize(port : Int32)
     @sock = TCPSocket.new("127.0.0.1", port)
-    @sock.read_timeout = 2.seconds
+    @sock.read_timeout = 5.seconds
     @buf = Bytes.new(0)
   end
 
