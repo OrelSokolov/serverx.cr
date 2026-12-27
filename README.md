@@ -1,4 +1,4 @@
-# Server X
+# Server X [![CI](https://github.com/OrelSokolov/serverx.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/OrelSokolov/serverx.cr/actions/workflows/ci.yml)
 
 nginx-модель HTTP-сервера для Crystal: один буфер (64 KiB) на соединение,
 offset-парсер HTTP/1.1 без per-request аллокаций в транспорте,
@@ -158,6 +158,28 @@ crystal spec            # 24 интеграционных спека (транс
 - `Expect` + chunked: 100-continue отправляется до тела любой длины.
 - При переполнении `max_body` для chunked-тел ответ может уйти уже начатым —
   соединение закрывается.
+
+## CI/CD
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) на каждый push/PR:
+
+- **Compile** — кросс-типчек (`--no-codegen`) шарды, CLI и спеков на 6
+  таргетов: Linux/macOS/Windows, x86_64 + aarch64;
+- **Spec** — полный прогон спеков нативно на Linux (Crystal latest и
+  минимальный 1.21 из `shard.yml`), macOS и Windows.
+
+CD ([.github/workflows/release.yml](.github/workflows/release.yml)) на тег
+`v*`: спек-гейт, затем release-сборка CLI-бинарника на нативных раннерах —
+macOS (arm64/x64), Linux (x64/arm64), Windows (x64) — и аттач к GitHub
+Release. Готовые бинари — в
+[Releases](https://github.com/OrelSokolov/serverx.cr/releases):
+
+```sh
+# пример: Linux x64
+curl -LO https://github.com/OrelSokolov/serverx.cr/releases/latest/download/serverx-x86_64-linux
+chmod +x serverx-x86_64-linux
+./serverx-x86_64-linux --impl app --workers 8 --port 4500
+```
 
 ## Лицензия
 

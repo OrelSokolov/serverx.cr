@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Library + CLI "build": type-check src, the CLI entry and every spec
+  # file for each desktop target. --no-codegen needs no cross toolchain,
+  # only the target-specific stdlib bindings (flags like :windows / :darwin).
+  compile:
+    name: Compile ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-linux-gnu
+          - aarch64-linux-gnu
+          - x86_64-apple-darwin
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - name: Type-check shard, CLI and specs
+        run: |
+          set -e
+          crystal build --no-codegen --target "${{ matrix.target }}" src/serverx.cr
+          crystal build --no-codegen --target "${{ matrix.target }}" src/serverx_cli.cr
+          for spec in spec/*_spec.cr; do
+            crystal build --no-codegen --target "${{ matrix.target }}" "$spec"
+          done
+
+  # Full spec suite (transport, app, TLS, limits) — no external services,
+  # pure stdlib, so the same `crystal spec` on every OS.
+  spec-linux:
+    name: Spec on Linux (crystal ${{ matrix.crystal }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        crystal: [latest, "1.21"] # 1.21 = minimum from shard.yml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ matrix.crystal }}
+      - run: crystal spec
+
+  spec-macos:
+    name: Spec on macOS
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - run: crystal spec
+
+  spec-windows:
+    name: Spec on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - run: crystal spec

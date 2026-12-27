@@ -1,0 +1,61 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  # Gate: the full suite on Linux before anything is attached to the tag.
+  spec:
+    name: Spec gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - run: crystal spec
+
+  # Native release binaries of the CLI (demo/benchmark server) for every
+  # desktop platform: macOS (arm64 + x64), Linux (x64 + arm64), Windows x64.
+  # Built on native runners — Crystal has no practical cross toolchains.
+  build:
+    name: Build ${{ matrix.target }}
+    needs: spec
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            artifact: serverx-aarch64-macos
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+            artifact: serverx-x86_64-macos
+          - target: x86_64-linux-gnu
+            os: ubuntu-latest
+            artifact: serverx-x86_64-linux
+          - target: aarch64-linux-gnu
+            os: ubuntu-24.04-arm
+            artifact: serverx-aarch64-linux
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            artifact: serverx-x86_64-windows.exe
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - name: Build release binary
+        shell: bash
+        run: |
+          set -e
+          crystal build --release --target "${{ matrix.target }}" -o "${{ matrix.artifact }}" src/serverx_cli.cr
+          ./"${{ matrix.artifact }}" --help > /dev/null
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifact }}
+          generate_release_notes: true
