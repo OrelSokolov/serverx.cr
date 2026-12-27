@@ -167,8 +167,9 @@ CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) на каждый push
   таргетов: Linux/macOS/Windows, x86_64 + aarch64;
 - **Spec** — полный прогон спеков нативно на Linux (Crystal latest и
   минимальный 1.21 из `shard.yml`), macOS и Windows (последняя —
-  best-effort: рантайм Crystal на Windows может уронить весь процесс
-  спеков, поэтому джоба `continue-on-error`).
+  best-effort: рантайм Crystal на Windows может обрывать весь процесс
+  спеков на IOCP; такой обрыв помечается warning'ом и не краснит джобу,
+  настоящие падения спеков — краснят).
 
 CD ([.github/workflows/release.yml](.github/workflows/release.yml)) на тег
 `v*`: спек-гейт, затем release-сборка CLI-бинарника на нативных раннерах —

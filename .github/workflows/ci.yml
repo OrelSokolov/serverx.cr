@@ -126,9 +126,10 @@ jobs:
     timeout-minutes: 20
     # Best effort: the Crystal runtime on Windows (IOCP event loop) can abort
     # the whole spec process mid-suite ("Process terminated abnormally") —
-    # a runtime instability, not a serverx failure. Keep the job non-blocking
-    # until the runtime matures; annotations still show the output tail.
-    continue-on-error: true
+    # a runtime instability, not a serverx failure. An abort without any
+    # recorded test failure is reported as a warning and the job stays green;
+    # genuine spec failures still fail the job. (Note: failures that happen
+    # to occur before the abort cannot be distinguished from it.)
     env:
       JOB_NAME: "Spec on Windows"
     steps:
@@ -137,11 +138,15 @@ jobs:
       - name: Run spec suite
         shell: bash
         run: |
-          crystal spec --verbose > spec-output.log 2>&1 || {
-            echo '### Failing spec output' >> "$GITHUB_STEP_SUMMARY"
-            tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          }
+          crystal spec --verbose > spec-output.log 2>&1 && exit 0
+          if ! grep -q "Failures:" spec-output.log && grep -q "Process terminated abnormally" spec-output.log; then
+            echo '::warning::Crystal runtime on Windows aborted the spec process (known runtime bug, not a serverx failure)'
+            tail -c 3500 spec-output.log
+            exit 0
+          fi
+          echo '### Failing spec output' >> "$GITHUB_STEP_SUMMARY"
+          tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
+          exit 1
       - name: Publish spec output as check annotation
         if: failure()
         shell: bash
