@@ -58,7 +58,14 @@ jobs:
       - uses: crystal-lang/install-crystal@v1
         with:
           crystal: ${{ matrix.crystal }}
-      - run: crystal spec
+      - name: Run spec suite
+        shell: bash
+        run: |
+          crystal spec --verbose > spec-output.log 2>&1 || {
+            echo '### Failing spec output' >> "$GITHUB_STEP_SUMMARY"
+            tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
   spec-macos:
     name: Spec on macOS
@@ -67,7 +74,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: crystal-lang/install-crystal@v1
-      - run: crystal spec
+      - name: Run spec suite
+        shell: bash
+        run: |
+          crystal spec --verbose > spec-output.log 2>&1 || {
+            echo '### Failing spec output' >> "$GITHUB_STEP_SUMMARY"
+            tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
   spec-windows:
     name: Spec on Windows
@@ -76,4 +90,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: crystal-lang/install-crystal@v1
-      - run: crystal spec
+      - name: Run spec suite
+        shell: bash
+        run: |
+          crystal spec --verbose > spec-output.log 2>&1 || {
+            echo '### Failing spec output' >> "$GITHUB_STEP_SUMMARY"
+            tail -c 60000 spec-output.log >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
